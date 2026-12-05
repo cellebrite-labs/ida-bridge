@@ -12,7 +12,7 @@ from ida_bridge.ida_runtime import RequestHandler, run_user_code
 def _direct_run_code(
     code: str,
     exec_env: dict,
-) -> tuple[object, str, str, Exception | None]:
+) -> tuple[object, str, str, BaseException | None]:
     return run_user_code(code=code, exec_env=exec_env)
 
 

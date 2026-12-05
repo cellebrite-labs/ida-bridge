@@ -282,7 +282,7 @@ def _open_database(args: argparse.Namespace) -> str:
 def _run_code_direct(
     code: str,
     exec_env: dict[str, Any],
-) -> tuple[Any, str, str, Exception | None]:
+) -> tuple[Any, str, str, BaseException | None]:
     """Execute user code directly (idalib owns the thread)."""
     return run_user_code(code=code, exec_env=exec_env)
 

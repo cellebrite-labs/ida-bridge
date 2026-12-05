@@ -153,6 +153,31 @@ class TestExecError:
             assert resp.traceback and "ValueError" in resp.traceback
             assert resp.traceback and "boom" in resp.traceback
 
+    async def test_system_exit_clean_ends_script_and_instance_survives(self, shared_idalib: IdalibInstance) -> None:
+        code = "print('early')\n_result_ = 'done'\nraise SystemExit\n_result_ = 'unreachable'"
+        async with shared_idalib.agent_client() as agent:
+            resp = await agent.exec(shared_idalib.client_id, code, session_id=SESSION_ID, persist=True)
+            assert resp.ok
+            assert resp.result == "done"
+            assert resp.stdout == "early\n"
+
+            after = await agent.exec(shared_idalib.client_id, "_result_ = 123", session_id=SESSION_ID, persist=True)
+            assert after.ok
+            assert after.result == 123
+
+    async def test_system_exit_nonzero_errors_and_instance_survives(self, shared_idalib: IdalibInstance) -> None:
+        async with shared_idalib.agent_client() as agent:
+            resp = await agent.exec(
+                shared_idalib.client_id, "import sys; sys.exit(1)", session_id=SESSION_ID, persist=True
+            )
+            assert not resp.ok
+            assert resp.code == "EXEC_ERROR"
+            assert resp.traceback and "SystemExit" in resp.traceback
+
+            after = await agent.exec(shared_idalib.client_id, "_result_ = 456", session_id=SESSION_ID, persist=True)
+            assert after.ok
+            assert after.result == 456
+
 
 class TestReset:
     async def test_reset_clears_env(self, shared_idalib: IdalibInstance) -> None:

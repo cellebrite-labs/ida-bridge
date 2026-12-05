@@ -85,25 +85,31 @@ def run_user_code(
     *,
     code: str,
     exec_env: dict[str, Any],
-) -> tuple[Any, str, str, Exception | None]:
+) -> tuple[Any, str, str, BaseException | None]:
     """Execute user code with stdout/stderr capture.
 
     Returns (value, stdout, stderr, error).
     Tees captured output to the original streams so a human can observe it.
+    A ``SystemExit`` with code ``None`` or ``0`` ends the script cleanly;
+    non-zero ``SystemExit`` and any other ``BaseException`` are returned as ``error``.
     """
 
     value: Any = None
-    err: Exception | None = None
+    err: BaseException | None = None
 
     old_stdout, old_stderr = sys.stdout, sys.stderr
     cap_out, cap_err = io.StringIO(), io.StringIO()
     sys.stdout = Tee(cap_out, old_stdout)
     sys.stderr = Tee(cap_err, old_stderr)
     try:
-        exec(code, exec_env, exec_env)
+        try:
+            exec(code, exec_env, exec_env)
+        except SystemExit as exc:
+            if exc.code not in (None, 0):
+                raise
         if "_result_" in exec_env:
             value = exec_env.pop("_result_")
-    except Exception as exc:
+    except BaseException as exc:
         err = exc
     finally:
         sys.stdout, sys.stderr = old_stdout, old_stderr
@@ -137,7 +143,7 @@ def build_exec_error(
     req_id: str,
     client_id: str,
     dst: str,
-    exc: Exception,
+    exc: BaseException,
 ) -> protocol.ExecResponse:
     """Build an error ExecResponse from an exception."""
     try:
@@ -169,7 +175,7 @@ def build_exec_response(
     value: Any,
     stdout: str,
     stderr: str,
-    error: Exception | None,
+    error: BaseException | None,
 ) -> protocol.ExecResponse:
     """Build an ExecResponse from run_user_code results."""
     if error is not None:
@@ -274,7 +280,7 @@ def _internal_error_response(
 
 # Signature for code execution callbacks.
 # (code, exec_env) -> (value, stdout, stderr, error)
-type RunCodeFn = Callable[[str, dict[str, Any]], tuple[Any, str, str, Exception | None]]
+type RunCodeFn = Callable[[str, dict[str, Any]], tuple[Any, str, str, BaseException | None]]
 
 # Signature for sending a response message.
 type SendFn = Callable[[protocol.Message], None]

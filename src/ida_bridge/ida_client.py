@@ -105,7 +105,7 @@ class IDAClient:
         self,
         code: str,
         exec_env: dict[str, Any],
-    ) -> tuple[Any, str, str, Exception | None]:
+    ) -> tuple[Any, str, str, BaseException | None]:
         """Execute user code on IDA's main thread via execute_sync."""
         result: dict[str, Any] = {"value": None, "stdout": "", "stderr": "", "error": None}
 

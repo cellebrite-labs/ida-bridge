@@ -303,6 +303,52 @@ class TestRunUserCode:
         run_user_code(code="counter += 1", exec_env=env)
         assert env["counter"] == 2
 
+    @pytest.mark.parametrize(
+        "exit_stmt",
+        [
+            "raise SystemExit",
+            "raise SystemExit(None)",
+            "raise SystemExit(0)",
+            "import sys; sys.exit()",
+            "import sys; sys.exit(0)",
+        ],
+    )
+    def test_exec_system_exit_clean(self, exit_stmt: str) -> None:
+        env: dict = {"__name__": "__test__", "__builtins__": __builtins__}
+        code = f"print('before')\n_result_ = 42\n{exit_stmt}\n_result_ = 99\n"
+        value, stdout, stderr, err = run_user_code(code=code, exec_env=env)
+        assert value == 42
+        assert stdout == "before\n"
+        assert stderr == ""
+        assert err is None
+        assert "_result_" not in env
+
+    @pytest.mark.parametrize(
+        ("code", "expected_code"),
+        [
+            ("raise SystemExit(1)", 1),
+            ("import sys; sys.exit('bad')", "bad"),
+        ],
+    )
+    def test_exec_system_exit_nonzero_is_captured(self, code: str, expected_code: object) -> None:
+        env: dict = {"__name__": "__test__", "__builtins__": __builtins__}
+        value, _stdout, _stderr, err = run_user_code(code=code, exec_env=env)
+        assert value is None
+        assert isinstance(err, SystemExit)
+        assert err.code == expected_code
+
+    def test_exec_base_exception_is_captured(self) -> None:
+        env: dict = {"__name__": "__test__", "__builtins__": __builtins__}
+        value, _stdout, _stderr, err = run_user_code(code="raise KeyboardInterrupt('stop')", exec_env=env)
+        assert value is None
+        assert isinstance(err, KeyboardInterrupt)
+
+        code = "class Stop(BaseException): pass\nraise Stop('halt')"
+        value, _stdout, _stderr, err = run_user_code(code=code, exec_env=env)
+        assert value is None
+        assert isinstance(err, BaseException)
+        assert type(err).__name__ == "Stop"
+
 
 # ---------------------------------------------------------------------------
 # make_exec_env
@@ -481,7 +527,7 @@ class TestShutdownQueue:
 def _direct_run_code(
     code: str,
     exec_env: dict,
-) -> tuple[object, str, str, Exception | None]:
+) -> tuple[object, str, str, BaseException | None]:
     return run_user_code(code=code, exec_env=exec_env)
 
 
@@ -511,6 +557,48 @@ class TestRequestHandler:
         assert isinstance(resp, ExecResponse)
         assert resp.ok is False
         assert resp.code == "EXEC_ERROR"
+
+    def test_exec_system_exit_clean_returns_ok_and_continues(self) -> None:
+        sent: list[object] = []
+        handler = RequestHandler(client_id="ida-1", run_code=_direct_run_code, send=sent.append)
+
+        handler.handle(
+            ExecRequest(
+                id=new_req_id(),
+                src="agent-1",
+                dst="ida-1",
+                code="print('found')\n_result_ = 7\nraise SystemExit",
+            )
+        )
+        handler.handle(ExecRequest(id=new_req_id(), src="agent-1", dst="ida-1", code="_result_ = 8"))
+
+        assert len(sent) == 2
+        first, second = sent
+        assert isinstance(first, ExecResponse)
+        assert first.ok is True
+        assert first.result == 7
+        assert first.stdout == "found\n"
+        assert isinstance(second, ExecResponse)
+        assert second.ok is True
+        assert second.result == 8
+
+    def test_exec_system_exit_nonzero_returns_error_and_continues(self) -> None:
+        sent: list[object] = []
+        handler = RequestHandler(client_id="ida-1", run_code=_direct_run_code, send=sent.append)
+
+        handler.handle(ExecRequest(id=new_req_id(), src="agent-1", dst="ida-1", code="raise SystemExit(2)"))
+        handler.handle(ExecRequest(id=new_req_id(), src="agent-1", dst="ida-1", code="_result_ = 9"))
+
+        assert len(sent) == 2
+        first, second = sent
+        assert isinstance(first, ExecResponse)
+        assert first.ok is False
+        assert first.code == "EXEC_ERROR"
+        assert first.traceback is not None
+        assert "SystemExit" in first.traceback
+        assert isinstance(second, ExecResponse)
+        assert second.ok is True
+        assert second.result == 9
 
     def test_default_exec_resets_env(self) -> None:
         sent: list[object] = []
@@ -625,7 +713,7 @@ class TestRequestHandler:
         assert resp.ok is True
 
     def test_handle_internal_error_sends_and_continues(self, caplog: pytest.LogCaptureFixture) -> None:
-        def run_code(code: str, exec_env: dict) -> tuple[object, str, str, Exception | None]:
+        def run_code(code: str, exec_env: dict) -> tuple[object, str, str, BaseException | None]:
             if code == "boom":
                 raise RuntimeError("boom")
             return run_user_code(code=code, exec_env=exec_env)
@@ -664,7 +752,7 @@ class TestRequestHandler:
         assert error_records[0].exc_info is not None
 
     def test_handle_non_ascii_exception_stays_alive(self) -> None:
-        def boom(_code: str, _exec_env: dict) -> tuple[object, str, str, Exception | None]:
+        def boom(_code: str, _exec_env: dict) -> tuple[object, str, str, BaseException | None]:
             raise RuntimeError("café /tmp/ünicode")
 
         sent: list[object] = []
