@@ -25,6 +25,7 @@ async def run(argv: list[str]) -> tuple[int, str, str]:
         "-m",
         "ida_bridge",
         *argv,
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )

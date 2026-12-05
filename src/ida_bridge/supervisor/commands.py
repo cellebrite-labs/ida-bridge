@@ -174,6 +174,7 @@ def cmd_start_ui(args: argparse.Namespace) -> int:
         child = subprocess.Popen(
             [str(app), *args_list],
             env=_clean_env(),
+            stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
             **no_output,
         )

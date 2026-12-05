@@ -209,10 +209,11 @@ def detached_popen_kwargs() -> dict[str, Any]:
 
     POSIX: new session (survives caller hangup).
     Windows: no extra console window. The child still outlives the caller.
+    Detaches stdin so a closed caller terminal cannot leave fd 0 revoked.
     """
     if _IS_WINDOWS:
-        return {"creationflags": subprocess.CREATE_NO_WINDOW}
-    return {"start_new_session": True}
+        return {"stdin": subprocess.DEVNULL, "creationflags": subprocess.CREATE_NO_WINDOW}
+    return {"stdin": subprocess.DEVNULL, "start_new_session": True}
 
 
 def listening_pid(port: int) -> int | None:

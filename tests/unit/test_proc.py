@@ -9,6 +9,7 @@ import time
 import pytest
 
 from ida_bridge.proc import (
+    detached_popen_kwargs,
     is_pid_alive,
     is_pid_in_tree,
     listening_pid,
@@ -179,3 +180,26 @@ class TestIsPidInTree:
         finally:
             child.kill()
             child.wait()
+
+
+class TestDetachedPopenKwargs:
+    def test_detaches_stdin(self) -> None:
+        kwargs = detached_popen_kwargs()
+        assert kwargs["stdin"] == subprocess.DEVNULL
+
+        code = (
+            "import os, sys\n"
+            "assert sys.stdin.read() == ''\n"
+            "if sys.platform != 'win32':\n"
+            "    s0, sn = os.fstat(0), os.stat(os.devnull)\n"
+            "    assert (s0.st_dev, s0.st_ino) == (sn.st_dev, sn.st_ino)\n"
+        )
+        child = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            **kwargs,
+        )
+        out, err = child.communicate(timeout=10)
+        assert child.returncode == 0, f"stdout={out!r} stderr={err!r}"

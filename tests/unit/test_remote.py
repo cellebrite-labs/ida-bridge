@@ -1,3 +1,6 @@
+import asyncio
+import sys
+
 from pydantic import ValidationError
 import pytest
 
@@ -83,3 +86,79 @@ def test_the_cli_reports_a_refusal_on_stderr(
     assert captured.out == ""
     assert protocol.ERR_REMOTE_DENIED in captured.err
     assert "hint: run the command on the bridge host directly." in captured.err
+
+
+async def test_remote_run_detaches_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_create = asyncio.create_subprocess_exec
+    seen_stdin: list[object] = []
+
+    async def spy(*args: object, **kwargs: object) -> asyncio.subprocess.Process:
+        seen_stdin.append(kwargs.get("stdin"))
+        return await real_create(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    rc, out, err = await remote.run(["--help"])
+    assert rc == 0, err
+    assert "usage:" in out.lower()
+    assert seen_stdin == [asyncio.subprocess.DEVNULL]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="revoke(2) tty teardown is macOS-specific")
+def test_remote_run_survives_revoked_tty_stdin() -> None:
+    """A server whose fd 0 is a revoked tty must still be able to run `remote.run`."""
+    import ctypes
+    import os
+    import pty
+    import subprocess
+
+    master, slave = pty.openpty()
+    try:
+        try:
+            tty = os.ttyname(slave).encode()
+        except OSError as exc:
+            pytest.skip(f"ttyname unavailable in this environment: {exc}")
+
+        child_code = (
+            "import asyncio, os, sys\n"
+            "from ida_bridge import remote\n"
+            "sys.stdout.write('ready\\n')\n"
+            "sys.stdout.flush()\n"
+            "os.read(int(sys.argv[1]), 1)\n"
+            "rc, out, err = asyncio.run(remote.run(['--help']))\n"
+            "assert rc == 0, (rc, out, err)\n"
+            "assert 'usage:' in out.lower(), out\n"
+        )
+        gate_r, gate_w = os.pipe()
+        try:
+            child = subprocess.Popen(
+                [sys.executable, "-c", child_code, str(gate_r)],
+                stdin=slave,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                pass_fds=(gate_r,),
+                text=True,
+                start_new_session=True,
+            )
+            os.close(gate_r)
+            gate_r = -1
+            os.close(slave)
+            slave = -1
+
+            assert child.stdout is not None
+            assert child.stdout.readline() == "ready\n"
+
+            libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+            if libc.revoke(tty) != 0:
+                pytest.skip(f"revoke({tty!r}) failed with errno {ctypes.get_errno()}")
+
+            os.write(gate_w, b"x")
+            out, err = child.communicate(timeout=15)
+            assert child.returncode == 0, f"stdout={out!r} stderr={err!r}"
+        finally:
+            if gate_r >= 0:
+                os.close(gate_r)
+            os.close(gate_w)
+    finally:
+        if slave >= 0:
+            os.close(slave)
+        os.close(master)
