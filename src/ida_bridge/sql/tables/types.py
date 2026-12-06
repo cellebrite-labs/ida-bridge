@@ -282,15 +282,17 @@ class TypesCursor(BaseCursor):
         self._set_iter(_types_all())
 
 
-def _type_definition(tif: Any, ordinal: int, name: str) -> str | None:
+def _type_definition(tif: Any, name: str) -> str | None:
     import ida_typeinf
-    import idc
 
-    flags = ida_typeinf.PRTYPE_1LINE | ida_typeinf.PRTYPE_TYPE | ida_typeinf.PRTYPE_DEF | ida_typeinf.PRTYPE_SEMI
-    if tif.is_forward_decl():
-        definition = ida_typeinf.print_tinfo(None, 0, 0, flags, tif, name or None, None)
-    else:
-        definition = idc.GetLocalType(ordinal, flags)
+    flags = (
+        ida_typeinf.PRTYPE_1LINE
+        | ida_typeinf.PRTYPE_TYPE
+        | ida_typeinf.PRTYPE_DEF  # print type definition, not a declaration like "struct foo foo;"
+        | ida_typeinf.PRTYPE_NORES  # keep referenced member types and typedef targets by name
+        | ida_typeinf.PRTYPE_SEMI
+    )
+    definition = ida_typeinf.print_tinfo(None, 0, 0, flags, tif, name or None, None)
     return definition or None
 
 
@@ -347,7 +349,7 @@ def _types_all() -> Iterator[TypesRow]:
             member_count = _normalize_count(tif.get_enum_nmembers())
 
         resolved_name, resolved_ordinal = _resolved_typedef_target(tif, name, ordinal)
-        definition = _type_definition(tif, ordinal, name)
+        definition = _type_definition(tif, name)
 
         yield (
             int(ordinal),

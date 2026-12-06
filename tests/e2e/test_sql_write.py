@@ -912,6 +912,51 @@ class TestTypesWriteOps:
         # Clean up.
         await generic_idalib_w.runner.sql(f"DELETE FROM types WHERE ordinal = {ordinal}")
 
+    async def test_definition_keeps_member_type_names(self, generic_idalib_w: GenericIdalib) -> None:
+        names = (
+            "e2e_def_outer",
+            "e2e_def_inner",
+            "e2e_def_enum",
+            "e2e_def_td_struct",
+            "e2e_def_td_enum",
+            "e2e_def_fwd",
+        )
+        await generic_idalib_w.runner.sql(
+            "SELECT parse_types('"
+            "enum e2e_def_enum { E2E_DEF_A = 1, E2E_DEF_B = 2 }; "
+            "struct e2e_def_inner { int a; }; "
+            "struct e2e_def_outer { enum e2e_def_enum kind; struct e2e_def_inner inner; int x; }; "
+            "typedef struct e2e_def_inner e2e_def_td_struct; "
+            "typedef enum e2e_def_enum e2e_def_td_enum; "
+            "struct e2e_def_fwd;"
+            "')"
+        )
+        try:
+            r = await generic_idalib_w.runner.sql(
+                "SELECT name, definition FROM types WHERE name IN "
+                "('e2e_def_outer', 'e2e_def_enum', 'e2e_def_td_struct', 'e2e_def_td_enum', 'e2e_def_fwd')"
+            )
+            defs = {row["name"]: row["definition"] for row in r["rows"]}
+
+            # Struct members print by name, not expanded inline.
+            assert "enum e2e_def_enum kind" in defs["e2e_def_outer"]
+            assert "struct e2e_def_inner inner" in defs["e2e_def_outer"]
+            assert "E2E_DEF_A" not in defs["e2e_def_outer"]
+            assert "int a" not in defs["e2e_def_outer"]
+
+            # The enum itself still prints its own body.
+            assert "E2E_DEF_A" in defs["e2e_def_enum"]
+
+            # Typedefs to named types keep the typedef keyword and target name.
+            assert defs["e2e_def_td_struct"] == "typedef struct e2e_def_inner e2e_def_td_struct;"
+            assert defs["e2e_def_td_enum"] == "typedef enum e2e_def_enum e2e_def_td_enum;"
+
+            # Forward declarations keep their name without duplicating it.
+            assert defs["e2e_def_fwd"] == "struct e2e_def_fwd;"
+        finally:
+            quoted = ", ".join(f"'{n}'" for n in names)
+            await generic_idalib_w.runner.sql(f"DELETE FROM types WHERE name IN ({quoted})")
+
     async def test_parse_type_replace(self, generic_idalib_w: GenericIdalib) -> None:
         # Create, then replace with a different definition (same name).
         r1 = await generic_idalib_w.runner.sql("SELECT parse_type('struct e2e_replace { int a; };') AS ordinal")

@@ -252,7 +252,7 @@ These refs exist only where IDA applied a struct offset in disassembly or a plug
 - Edit types in place (`UPDATE types`, or `parse_type` with the same name -- both replace at the existing ordinal) rather than delete/recreate. Deleting a type orphans every reference to its ordinal: prototypes show `#NNN`, members go `size = -1`, and the breakage cascades to containing types.
 - Retype a member: `UPDATE types_struct_members SET member_type = 'uint64_t *' WHERE type_name = 'T' AND offset = 0x10`. Retyping (or deleting) a member silently resizes the struct and shifts offsets in every parent that embeds it, unless it is pinned (`is_fixed = 1`). Bridge-created structs are pinned already; pin a pre-existing struct before mutating its members.
 - Rename and renumber in place: `UPDATE types SET name = 'session_t' WHERE ordinal = N`; `UPDATE types_struct_members SET member_name = 'flags' WHERE type_ordinal = N AND member_index = I`; `UPDATE types_enum_values SET value_name = 'E_OK', value = 0 WHERE type_ordinal = N AND value_index = I`. `comment` is writable on members and enum values as well.
-- Do not use anonymous typedef declarations like `typedef struct { ... } name;`; use named declarations like `struct name { ... };` instead. Anonymous typedefs make IDA create an anonymous struct plus a typedef.
+- Do not use anonymous typedef declarations like `typedef struct { ... } name;`, or inline type definitions like `struct S { enum { A } flags; };`; declare each type at top level and refer to it by name. Both forms make IDA create an anonymous `$...`-named type.
 
 ## UI
 

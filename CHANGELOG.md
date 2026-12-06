@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 - The server handshake ack advertises the server's websocket message limit. Clients use it for send-side checks ([#11](https://github.com/cellebrite-labs/ida-bridge/issues/11)).
 - `ida-bridge remote -- <command>` runs an `ida-bridge` command on the bridge host, for agents in a sandbox ([#9](https://github.com/cellebrite-labs/ida-bridge/issues/9)).
@@ -12,6 +14,9 @@
 - `IDA_BRIDGE_HOST` is split into `IDA_BRIDGE_LISTEN_HOST` (server) and `IDA_BRIDGE_CONNECT_HOST` (clients).
 
 ### Fixed
+- `SystemExit` (and other `BaseException` subclasses) in `exec` no longer shuts down the `idalib` runner; `sys.exit()` / `sys.exit(0)` ends the script cleanly and non-zero returns `EXEC_ERROR` ([#18](https://github.com/cellebrite-labs/ida-bridge/issues/18)).
+- `ida-bridge remote` and detached background processes (`server start`, `supervisor start-idalib`, `start-ui`) detach `stdin`, so closing the starting terminal no longer crashes later `remote` commands ([#19](https://github.com/cellebrite-labs/ida-bridge/issues/19)).
+- `types.definition` prints member types by name and keeps `typedef` on typedefs to named types.
 - Unserializable IDA responses and unexpected request-handler exceptions no longer take down the target. They reply `RESPONSE_NOT_SERIALIZABLE` / `TARGET_INTERNAL_ERROR` and keep serving ([#8](https://github.com/cellebrite-labs/ida-bridge/issues/8)).
 - Oversized IDA responses no longer close the websocket with `1009`. They reply `RESPONSE_TOO_LARGE` and keep serving ([#7](https://github.com/cellebrite-labs/ida-bridge/issues/7)).
 - Linux: `supervisor start-ui` no longer keeps a caller's captured output open until IDA exits.

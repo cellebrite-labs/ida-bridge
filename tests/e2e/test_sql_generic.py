@@ -654,6 +654,13 @@ class TestTypes:
         )
         assert r["rows"][0]["cnt"] == 0
 
+    async def test_typedef_definitions_start_with_typedef(self, generic_idalib: GenericIdalib) -> None:
+        r = await generic_idalib.runner.sql(
+            "SELECT name, definition FROM types "
+            "WHERE is_typedef = 1 AND (definition IS NULL OR definition NOT LIKE 'typedef %')"
+        )
+        assert r["rows"] == []
+
     async def test_forward_decl_shape(self, generic_idalib: GenericIdalib) -> None:
         r = await generic_idalib.runner.sql(
             "SELECT count(*) AS cnt FROM types "

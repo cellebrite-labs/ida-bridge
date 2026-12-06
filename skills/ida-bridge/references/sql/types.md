@@ -180,7 +180,7 @@ SELECT set_type(0x100004000, NULL)
 
 `parse_types(decl_text, parser_name)`: same, but use a named parser (e.g., `'idaclang'` for C++/ObjC support).
 
-Do not use anonymous typedef declarations like `typedef struct { ... } name;`; use named declarations like `struct name { ... };` instead. Anonymous typedefs make IDA create an anonymous struct plus a typedef.
+Do not use anonymous typedef declarations like `typedef struct { ... } name;`, or inline type definitions like `struct S { enum { A } flags; };`; declare each type at top level and refer to it by name. Both forms make IDA create an anonymous `$...`-named type.
 
 Examples:
 ```sql
