@@ -197,16 +197,16 @@ class _HeadRow:
         if self._segment_name is _MISSING:
             import ida_segment
 
-            seg = ida_segment.getseg(self.ea)
-            self._segment_name = ida_segment.get_segm_name(seg) if seg else ""
+            self._segment_name = ida_segment.get_segment_name(self.ea) or ""
         return str(self._segment_name)
 
     def func_ea(self) -> int | None:
         if self._func_ea is _MISSING:
             import ida_funcs
+            import ida_idaapi
 
-            func = ida_funcs.get_func(self.ea)
-            self._func_ea = int(func.start_ea) if func else None
+            start_ea = ida_funcs.get_func_start(self.ea)
+            self._func_ea = None if start_ea == ida_idaapi.BADADDR else start_ea
         return self._func_ea if self._func_ea is None else int(self._func_ea)
 
 
@@ -218,15 +218,15 @@ def _heads_in_segment(seg_name: str) -> Iterator[_HeadRow]:
     # Find the segment by name.
     seg = None
     for i in range(ida_segment.get_segm_qty()):
-        s = ida_segment.getnseg(i)
-        if s and ida_segment.get_segm_name(s) == seg_name:
-            seg = s
+        si = ida_segment.segment_info_t()
+        if ida_segment.get_segment_info_by_num(si, i, ida_segment.GSI_NAME) and si.get_name() == seg_name:
+            seg = si
             break
     if seg is None:
         return
 
     for ea in idautils.Heads(seg.start_ea, seg.end_ea):
-        yield _HeadRow(ea=int(ea), _segment_name=seg_name)
+        yield _HeadRow(ea=ea, _segment_name=seg_name)
 
 
 def _heads_in_func(func_ea: int) -> Iterator[_HeadRow]:
@@ -234,11 +234,11 @@ def _heads_in_func(func_ea: int) -> Iterator[_HeadRow]:
     import ida_funcs
     import idautils
 
-    func = ida_funcs.get_func(func_ea)
-    if func is None:
+    fei = ida_funcs.func_entry_info_t()
+    if not ida_funcs.get_func_entry_info(fei, func_ea):
         return
-    for ea in idautils.Heads(func.start_ea, func.end_ea):
-        yield _HeadRow(ea=int(ea), _func_ea=int(func.start_ea))
+    for ea in idautils.Heads(fei.start_ea, fei.end_ea):
+        yield _HeadRow(ea=ea, _func_ea=fei.start_ea)
 
 
 def _heads_in_range(start: int, end: int) -> Iterator[_HeadRow]:
@@ -255,12 +255,12 @@ def _heads_all() -> Iterator[_HeadRow]:
     import idautils
 
     for seg_start in idautils.Segments():
-        seg = ida_segment.getseg(seg_start)
-        if seg is None:
+        si = ida_segment.segment_info_t()
+        if not ida_segment.get_segment_info(si, seg_start, ida_segment.GSI_NAME):
             continue
-        seg_name = ida_segment.get_segm_name(seg)
-        for ea in idautils.Heads(seg.start_ea, seg.end_ea):
-            yield _HeadRow(ea=int(ea), _segment_name=seg_name)
+        seg_name = si.get_name() or ""
+        for ea in idautils.Heads(si.start_ea, si.end_ea):
+            yield _HeadRow(ea=ea, _segment_name=seg_name)
 
 
 ALL_TABLES: list[tuple[type, str]] = [

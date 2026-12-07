@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
+### Changed
+- Minimum supported IDA Pro version is now 9.4.
+
+### Fixed
+- Replaced deprecated IDA `func_t` and `segment_t` APIs with ea-based / `*_info_t` equivalents so IDA 9.5 no longer emits `DeprecationWarning` on SQL queries.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

@@ -12,6 +12,7 @@ import pytest
 
 from ida_bridge.sql import sql
 from ida_bridge.sql.models import QueryError
+from tests.unit.sql.conftest import FakeFlowChartEa, make_ida_funcs_stub, make_ida_segment_stub
 
 # ---------------------------------------------------------------------------
 # comments: pushdown on ea, full scan when unconstrained
@@ -59,7 +60,6 @@ class TestInstructionsPushdown:
             return None
 
         def fake_get_func(ea):
-            bump("get_func")
             return func if 0x1000 <= ea < 0x1010 else None
 
         def fake_print_insn_mnem(ea):
@@ -88,17 +88,8 @@ class TestInstructionsPushdown:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ))
-        monkeypatch.setitem(sys.modules, "ida_segment", SimpleNamespace(
-            getseg=fake_getseg,
-            get_segm_qty=lambda: 0,
-            getnseg=lambda i: None,
-            get_segm_name=lambda s: "",
-            get_segm_class=lambda s: "",
-        ))
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=fake_get_func,
-            get_func_cmt=lambda f, r: None,
-        ))
+        monkeypatch.setitem(sys.modules, "ida_segment", make_ida_segment_stub(lookup_ea=fake_getseg))
+        monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(fake_get_func, on_call=bump))
         monkeypatch.setitem(sys.modules, "ida_ua", SimpleNamespace(
             insn_t=lambda: object(),
             decode_insn=fake_decode_insn,
@@ -141,7 +132,8 @@ class TestInstructionsPushdown:
         assert calls.get("print_insn_mnem", 0) == 0
         assert calls.get("GetDisasm", 0) == 0
         assert calls.get("get_item_size", 0) == 0
-        assert calls.get("get_func", 0) == 0
+        assert calls.get("get_func_start", 0) == 0
+        assert calls.get("get_func_entry_info", 0) == 0
 
     def test_func_address_scan_avoids_expensive_columns(self, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: dict[str, int] = {}
@@ -152,7 +144,8 @@ class TestInstructionsPushdown:
         assert calls.get("print_insn_mnem", 0) == 0
         assert calls.get("GetDisasm", 0) == 0
         assert calls.get("get_item_size", 0) == 0
-        assert calls.get("get_func", 0) == 1
+        assert calls.get("get_func_start", 0) == 0
+        assert calls.get("get_func_entry_info", 0) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -402,7 +395,6 @@ class TestHeadsPushdown:
             return ""
 
         def fake_get_func(ea):
-            bump("get_func")
             return func if 0x1000 <= ea < 0x1100 else None
 
         def fake_get_flags(ea):
@@ -423,17 +415,17 @@ class TestHeadsPushdown:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ))
-        monkeypatch.setitem(sys.modules, "ida_segment", SimpleNamespace(
-            getseg=fake_getseg,
-            get_segm_qty=lambda: 2,
-            getnseg=lambda i: segs[i] if i < 2 else None,
-            get_segm_name=fake_get_segm_name,
-            get_segm_class=lambda s: "",
-        ))
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=fake_get_func,
-            get_func_cmt=lambda f, r: None,
-        ))
+        monkeypatch.setitem(
+            sys.modules,
+            "ida_segment",
+            make_ida_segment_stub(
+                lookup_ea=fake_getseg,
+                by_num=lambda i: segs[i] if i < 2 else None,
+                qty=2,
+                get_name=fake_get_segm_name,
+            ),
+        )
+        monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(fake_get_func, on_call=bump))
         monkeypatch.setitem(sys.modules, "ida_bytes", SimpleNamespace(
             get_cmt=lambda ea, r: None,
             get_flags=fake_get_flags,
@@ -506,7 +498,8 @@ class TestHeadsPushdown:
         assert result.rows[0]["cnt"] == 4
         assert calls.get("get_flags", 0) == 0
         assert calls.get("get_item_size", 0) == 0
-        assert calls.get("get_func", 0) == 0
+        assert calls.get("get_func_start", 0) == 0
+        assert calls.get("get_func_entry_info", 0) == 0
 
     def test_segment_address_scan_avoids_expensive_columns(self, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: dict[str, int] = {}
@@ -515,7 +508,8 @@ class TestHeadsPushdown:
         assert len(result.rows) == 3
         assert calls.get("get_flags", 0) == 0
         assert calls.get("get_item_size", 0) == 0
-        assert calls.get("get_func", 0) == 0
+        assert calls.get("get_func_start", 0) == 0
+        assert calls.get("get_func_entry_info", 0) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -548,18 +542,9 @@ class TestBlocksAndCfgEdges:
         block_d = SimpleNamespace(start_ea=0x2000, end_ea=0x2040)
         block_e = SimpleNamespace(start_ea=0x2040, end_ea=0x2080)
 
-        # Wire up successors
-        # fmt: off
-        block_a.succs = lambda: iter([block_b])          # flow
-        block_b.succs = lambda: iter([block_c, block_a]) # true, false
-        block_c.succs = lambda: iter([])                 # return
-        block_d.succs = lambda: iter([block_e])          # flow
-        block_e.succs = lambda: iter([])                 # return
-        # fmt: on
-
         flow_charts = {
-            0x1000: [block_a, block_b, block_c],
-            0x2000: [block_d, block_e],
+            0x1000: FakeFlowChartEa([block_a, block_b, block_c], {0: [1], 1: [2, 0]}),
+            0x2000: FakeFlowChartEa([block_d, block_e], {0: [1]}),
         }
 
         def fake_get_func(ea):
@@ -569,16 +554,13 @@ class TestBlocksAndCfgEdges:
                 return func2
             return None
 
-        def fake_flow_chart(func, flags=0):
-            return iter(flow_charts.get(func.start_ea, []))
+        def fake_flow_chart(_title, func_ea, _ea1, _ea2, _flags=0):
+            return flow_charts.get(func_ea, FakeFlowChartEa([]))
 
         # fmt: off
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=fake_get_func,
-            get_func_cmt=lambda f, r: None,
-        ))
+        monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(fake_get_func))
         monkeypatch.setitem(sys.modules, "ida_gdl", SimpleNamespace(
-            FlowChart=fake_flow_chart,
+            qflow_chart_ea_t=fake_flow_chart,
             FC_NOEXT=0x0002,
         ))
         monkeypatch.setitem(sys.modules, "idautils", SimpleNamespace(

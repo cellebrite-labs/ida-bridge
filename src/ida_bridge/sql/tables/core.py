@@ -88,8 +88,8 @@ class FuncsTable:
         reject_readonly_update(self, fields)
         fields = decode_u64_update_fields(self, fields)
         ea = int(decode_sql_u64(rowid))
-        func = ida_funcs.get_func(ea)
-        if func is None:
+        fei = ida_funcs.func_entry_info_t()
+        if not ida_funcs.get_func_entry_info(fei, ea):
             msg = f"no function at {ea:#x}"
             raise ValueError(msg)
 
@@ -114,14 +114,13 @@ class FuncsTable:
         _apply_prototype(ea, new_prototype)
 
         # Comments.
-        _apply_comment(func, new_comment, repeatable=False)
-        _apply_comment(func, new_rpt_comment, repeatable=True)
+        _apply_comment(ea, new_comment, repeatable=False)
+        _apply_comment(ea, new_rpt_comment, repeatable=True)
 
         # Flags.
-        if new_flags is not None and int(new_flags) != func.flags:
-            func.flags = int(new_flags)
-            if not ida_funcs.update_func(func):
-                msg = f"update_func failed at {ea:#x}"
+        if new_flags is not None and int(new_flags) != fei.get_flags():
+            if not ida_funcs.set_func_flags(ea, int(new_flags)):
+                msg = f"set_func_flags failed at {ea:#x}"
                 raise ValueError(msg)
             _invalidate_decompiler_cache(ea)
 
@@ -239,19 +238,19 @@ def _apply_prototype(ea: int, new_prototype: str | None) -> None:
     _invalidate_decompiler_cache(ea)
 
 
-def _apply_comment(func: Any, new_comment: str | None, *, repeatable: bool) -> None:
+def _apply_comment(ea: int, new_comment: str | None, *, repeatable: bool) -> None:
     """Set or clear a function comment."""
     import ida_funcs
 
-    cur = ida_funcs.get_func_cmt(func, repeatable) or None
+    cur = ida_funcs.get_func_cmt_ea(ea, repeatable) or None
     if new_comment == cur:
         return
 
     # Normalize: treat None and empty string as "clear".
     text = str(new_comment) if new_comment else ""
-    if not ida_funcs.set_func_cmt(func, text, repeatable):
+    if not ida_funcs.set_func_cmt_ea(ea, text, repeatable):
         which = "rpt_comment" if repeatable else "comment"
-        msg = f"set_func_cmt failed at {func.start_ea:#x} ({which})"
+        msg = f"set_func_cmt_ea failed at {ea:#x} ({which})"
         raise ValueError(msg)
 
 
@@ -291,17 +290,17 @@ class FuncsCursor(BaseCursor):
         if number == 3:
             import ida_funcs
 
-            return ida_funcs.get_func_cmt(row.func, False) or None
+            return ida_funcs.get_func_cmt_ea(row.ea, False) or None
         if number == 4:
             import ida_funcs
 
-            return ida_funcs.get_func_cmt(row.func, True) or None
+            return ida_funcs.get_func_cmt_ea(row.ea, True) or None
         if number == 5:
-            return int(row.func.end_ea - row.func.start_ea)
+            return row.end_ea - row.ea
         if number == 6:
-            return int(row.func.end_ea)
+            return row.end_ea
         if number == 7:
-            return int(row.func.flags)
+            return row.flags
         if number == 8:
             return row.type_details().return_type
         if number == 9:
@@ -324,7 +323,8 @@ class _FuncTypeDetails:
 @dataclass
 class _FuncRow:
     ea: int
-    func: Any
+    end_ea: int
+    flags: int
     _type_details: _FuncTypeDetails | None = None
 
     def type_details(self) -> _FuncTypeDetails:
@@ -389,10 +389,10 @@ def _func_named(name: str) -> Iterator[_FuncRow]:
 def _func_row(ea: int) -> _FuncRow | None:
     import ida_funcs
 
-    func = ida_funcs.get_func(ea)
-    if func is None or int(func.start_ea) != int(ea):
+    fei = ida_funcs.func_entry_info_t()
+    if not ida_funcs.get_func_entry_info(fei, ea) or fei.start_ea != ea:
         return None
-    return _FuncRow(ea=int(ea), func=func)
+    return _FuncRow(ea=ea, end_ea=fei.end_ea, flags=fei.get_flags())
 
 
 def _func_name(ea: int) -> str:
@@ -631,17 +631,18 @@ class SegmentsCursor(BaseCursor):
         import ida_segment
 
         def _gen() -> Iterator[tuple[int, int, int, str, str, int]]:
+            flags = ida_segment.GSI_NAME | ida_segment.GSI_SCLASS
             for i in range(ida_segment.get_segm_qty()):
-                seg = ida_segment.getnseg(i)
-                if seg is None:
+                si = ida_segment.segment_info_t()
+                if not ida_segment.get_segment_info_by_num(si, i, flags):
                     continue
                 yield (
-                    int(seg.start_ea),
-                    int(seg.end_ea),
-                    int(seg.end_ea - seg.start_ea),
-                    ida_segment.get_segm_name(seg) or "",
-                    ida_segment.get_segm_class(seg) or "",
-                    int(seg.perm),
+                    si.start_ea,
+                    si.end_ea,
+                    si.end_ea - si.start_ea,
+                    si.get_name() or "",
+                    si.get_sclass() or "",
+                    si.get_perm(),
                 )
 
         self._set_iter(_gen())

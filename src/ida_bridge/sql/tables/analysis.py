@@ -124,9 +124,10 @@ class XrefsCursor(BaseCursor):
 def _get_from_func(ea: int) -> int:
     """Return start EA of the function containing *ea*, or 0."""
     import ida_funcs
+    import ida_idaapi
 
-    func = ida_funcs.get_func(ea)
-    return int(func.start_ea) if func else 0
+    start_ea = ida_funcs.get_func_start(ea)
+    return 0 if start_ea == ida_idaapi.BADADDR else start_ea
 
 
 # IDA xref type codes (SDK xref.hpp). Disjoint ranges keyed by is_code:
@@ -187,16 +188,16 @@ def _xrefs_from_func(func_ea: int) -> Iterator[XrefRow]:
     import ida_funcs
     import idautils
 
-    func = ida_funcs.get_func(func_ea)
-    if func is None:
+    fei = ida_funcs.func_entry_info_t()
+    if not ida_funcs.get_func_entry_info(fei, func_ea):
         return
     seen: set[XrefRow] = set()
-    for ea in idautils.Heads(func.start_ea, func.end_ea):
+    for ea in idautils.Heads(fei.start_ea, fei.end_ea):
         for xref in idautils.XrefsFrom(int(ea), 0):
             row: XrefRow = (
                 int(xref.frm),
                 int(xref.to),
-                int(func.start_ea),
+                fei.start_ea,
                 int(xref.type),
                 _xref_type_name(int(xref.type)),
                 int(xref.iscode),
@@ -212,11 +213,11 @@ def _xrefs_all() -> Iterator[XrefRow]:
 
     seen: set[XrefRow] = set()
     for seg_start in idautils.Segments():
-        seg = ida_segment.getseg(seg_start)
-        if seg is None:
+        si = ida_segment.segment_info_t()
+        if not ida_segment.get_segment_info(si, seg_start):
             continue
-        for ea in idautils.Heads(seg.start_ea, seg.end_ea):
-            yield from _xrefs_from_deduped(int(ea), seen)
+        for ea in idautils.Heads(si.start_ea, si.end_ea):
+            yield from _xrefs_from_deduped(ea, seen)
 
 
 def _xrefs_from_deduped(ea: int, seen: set[XrefRow]) -> Iterator[XrefRow]:
@@ -364,14 +365,14 @@ def _comments_all() -> Iterator[CommentRow]:
     import idautils
 
     for seg_start in idautils.Segments():
-        seg = ida_segment.getseg(seg_start)
-        if seg is None:
+        si = ida_segment.segment_info_t()
+        if not ida_segment.get_segment_info(si, seg_start):
             continue
-        for ea in idautils.Heads(seg.start_ea, seg.end_ea):
+        for ea in idautils.Heads(si.start_ea, si.end_ea):
             for repeatable in (False, True):
                 text = ida_bytes.get_cmt(ea, repeatable)
                 if text:
-                    yield (int(ea), text, int(repeatable))
+                    yield (ea, text, int(repeatable))
 
 
 # ---------------------------------------------------------------------------
@@ -535,9 +536,10 @@ class _InstructionRow:
     def func_ea(self) -> int:
         if self._func_ea is _MISSING:
             import ida_funcs
+            import ida_idaapi
 
-            func = ida_funcs.get_func(self.ea)
-            self._func_ea = int(func.start_ea) if func else 0
+            start_ea = ida_funcs.get_func_start(self.ea)
+            self._func_ea = 0 if start_ea == ida_idaapi.BADADDR else start_ea
         return int(self._func_ea)
 
 
@@ -549,11 +551,11 @@ def _instructions_in_func(func_ea: int) -> Iterator[_InstructionRow]:
     import ida_funcs
     import idautils
 
-    func = ida_funcs.get_func(func_ea)
-    if func is None:
+    fei = ida_funcs.func_entry_info_t()
+    if not ida_funcs.get_func_entry_info(fei, func_ea):
         return
-    for ea in idautils.Heads(func.start_ea, func.end_ea):
-        yield _InstructionRow(ea=int(ea), _func_ea=int(func.start_ea))
+    for ea in idautils.Heads(fei.start_ea, fei.end_ea):
+        yield _InstructionRow(ea=ea, _func_ea=fei.start_ea)
 
 
 def _instructions_in_range(start: int, end: int) -> Iterator[_InstructionRow]:
@@ -568,11 +570,11 @@ def _instructions_all() -> Iterator[_InstructionRow]:
     import idautils
 
     for seg_start in idautils.Segments():
-        seg = ida_segment.getseg(seg_start)
-        if seg is None:
+        si = ida_segment.segment_info_t()
+        if not ida_segment.get_segment_info(si, seg_start):
             continue
-        for ea in idautils.Heads(seg.start_ea, seg.end_ea):
-            yield _InstructionRow(ea=int(ea))
+        for ea in idautils.Heads(si.start_ea, si.end_ea):
+            yield _InstructionRow(ea=ea)
 
 
 # ---------------------------------------------------------------------------
@@ -643,7 +645,7 @@ class BlocksCursor(BaseCursor):
             raise ValueError(msg)
 
 
-def _flowchart(func_ea: int) -> "list[Any] | None":
+def _flowchart(func_ea: int) -> Any | None:
     """Build a FlowChart for the function at *func_ea*.
 
     Uses FC_NOEXT to exclude synthetic external-call nodes while still
@@ -652,11 +654,12 @@ def _flowchart(func_ea: int) -> "list[Any] | None":
     """
     import ida_funcs
     import ida_gdl
+    import ida_idaapi
 
-    func = ida_funcs.get_func(func_ea)
-    if func is None:
+    start_ea = ida_funcs.get_func_start(func_ea)
+    if start_ea == ida_idaapi.BADADDR:
         return None
-    return ida_gdl.FlowChart(func, flags=ida_gdl.FC_NOEXT)
+    return ida_gdl.qflow_chart_ea_t("", start_ea, ida_idaapi.BADADDR, ida_idaapi.BADADDR, ida_gdl.FC_NOEXT)
 
 
 def _blocks_in_func(func_ea: int) -> Iterator[BlockRow]:
@@ -664,10 +667,11 @@ def _blocks_in_func(func_ea: int) -> Iterator[BlockRow]:
     fc = _flowchart(func_ea)
     if fc is None:
         return
-    for block in fc:
-        start = int(block.start_ea)
-        end = int(block.end_ea)
-        yield (int(func_ea), start, end, end - start)
+    for i in range(fc.size()):
+        block = fc[i]
+        start = block.start_ea
+        end = block.end_ea
+        yield (func_ea, start, end, end - start)
 
 
 # ---------------------------------------------------------------------------
@@ -747,19 +751,18 @@ def _cfg_edges_in_func(func_ea: int) -> Iterator[CfgEdgeRow]:
     fc = _flowchart(func_ea)
     if fc is None:
         return
-    for block in fc:
-        succs = list(block.succs())
-        nsucc = len(succs)
-        src = int(block.start_ea)
-        for j, succ in enumerate(succs):
-            dst = int(succ.start_ea)
+    for i in range(fc.size()):
+        src = fc[i].start_ea
+        nsucc = fc.nsucc(i)
+        for j in range(nsucc):
+            dst = fc[fc.succ(i, j)].start_ea
             if nsucc == 1:
                 edge_type = "flow"
             elif nsucc == 2:
                 edge_type = "true" if j == 0 else "false"
             else:
                 edge_type = "switch"
-            yield (int(func_ea), src, dst, edge_type)
+            yield (func_ea, src, dst, edge_type)
 
 
 # ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ida_bridge.sql import sql
+from tests.unit.sql.conftest import make_ida_funcs_stub
 
 # ---------------------------------------------------------------------------
 # Test data
@@ -85,10 +86,7 @@ def _view_stubs(monkeypatch: pytest.MonkeyPatch, _ida_stubs: None) -> None:
         return None
 
     # fmt: off
-    monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-        get_func=get_func,
-        get_func_cmt=lambda f, r: None,
-    ))
+    monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(get_func))
     monkeypatch.setitem(sys.modules, "ida_name", SimpleNamespace(
         get_name=get_name,
     ))

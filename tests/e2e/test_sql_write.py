@@ -939,8 +939,9 @@ class TestTypesWriteOps:
             defs = {row["name"]: row["definition"] for row in r["rows"]}
 
             # Struct members print by name, not expanded inline.
-            assert "enum e2e_def_enum kind" in defs["e2e_def_outer"]
-            assert "struct e2e_def_inner inner" in defs["e2e_def_outer"]
+            # IDA 9.5 omits the optional enum/struct prefix on named types.
+            assert "e2e_def_enum kind" in defs["e2e_def_outer"]
+            assert "e2e_def_inner inner" in defs["e2e_def_outer"]
             assert "E2E_DEF_A" not in defs["e2e_def_outer"]
             assert "int a" not in defs["e2e_def_outer"]
 
@@ -948,8 +949,10 @@ class TestTypesWriteOps:
             assert "E2E_DEF_A" in defs["e2e_def_enum"]
 
             # Typedefs to named types keep the typedef keyword and target name.
-            assert defs["e2e_def_td_struct"] == "typedef struct e2e_def_inner e2e_def_td_struct;"
-            assert defs["e2e_def_td_enum"] == "typedef enum e2e_def_enum e2e_def_td_enum;"
+            assert defs["e2e_def_td_struct"].startswith("typedef ")
+            assert "e2e_def_inner e2e_def_td_struct;" in defs["e2e_def_td_struct"]
+            assert defs["e2e_def_td_enum"].startswith("typedef ")
+            assert "e2e_def_enum e2e_def_td_enum;" in defs["e2e_def_td_enum"]
 
             # Forward declarations keep their name without duplicating it.
             assert defs["e2e_def_fwd"] == "struct e2e_def_fwd;"

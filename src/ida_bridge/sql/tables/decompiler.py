@@ -75,12 +75,13 @@ def _encode_code_rowid(index: int) -> int:
 def _containing_func_ea(ea: int) -> int:
     """Resolve the function that owns *ea*; the row's func_ea is derived, never assigned."""
     import ida_funcs
+    import ida_idaapi
 
-    func = ida_funcs.get_func(ea)
-    if func is None:
+    start_ea = ida_funcs.get_func_start(ea)
+    if start_ea == ida_idaapi.BADADDR:
         msg = f"no function containing {ea:#x}"
         raise ValueError(msg)
-    return int(func.start_ea)
+    return start_ea
 
 
 def _decode_rowid(rowid: int) -> tuple[bool, int, int]:

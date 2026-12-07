@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ida_bridge.sql import sql
+from tests.unit.sql.conftest import make_ida_funcs_stub, make_ida_segment_stub
 
 _HIGH_BASE = 0xFFFFFE0007004000
 _FUNC_END = _HIGH_BASE + 0x100
@@ -33,10 +34,7 @@ class TestCoreU64Policy:
         monkeypatch.setitem(
             sys.modules,
             "ida_funcs",
-            SimpleNamespace(
-                get_func=lambda ea: func if _HIGH_BASE <= ea < _FUNC_END else None,
-                get_func_cmt=lambda f, repeatable: None,
-            ),
+            make_ida_funcs_stub(lambda ea: func if _HIGH_BASE <= ea < _FUNC_END else None),
         )
         monkeypatch.setitem(
             sys.modules,
@@ -80,12 +78,12 @@ class TestCoreU64Policy:
         monkeypatch.setitem(
             sys.modules,
             "ida_segment",
-            SimpleNamespace(
-                getseg=lambda ea: seg if _HIGH_BASE <= ea < _FUNC_END else None,
-                get_segm_qty=lambda: 1,
-                getnseg=lambda i: seg if i == 0 else None,
-                get_segm_name=lambda s: "__TEXT",
-                get_segm_class=lambda s: "CODE",
+            make_ida_segment_stub(
+                lookup_ea=lambda ea: seg if _HIGH_BASE <= ea < _FUNC_END else None,
+                by_num=lambda i: seg if i == 0 else None,
+                qty=1,
+                get_name=lambda s: "__TEXT",
+                get_class=lambda s: "CODE",
             ),
         )
         monkeypatch.setitem(

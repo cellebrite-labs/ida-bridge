@@ -15,12 +15,13 @@ def _func_at(ea: int | None) -> str | None:
     if ea is None:
         return None
     import ida_funcs
+    import ida_idaapi
     import ida_name
 
-    func = ida_funcs.get_func(ea)
-    if func is None:
+    start_ea = ida_funcs.get_func_start(ea)
+    if start_ea == ida_idaapi.BADADDR:
         return None
-    name = ida_name.get_name(func.start_ea)
+    name = ida_name.get_name(start_ea)
     return name or None
 
 
@@ -29,11 +30,12 @@ def _func_start(ea: int | None) -> int | None:
     if ea is None:
         return None
     import ida_funcs
+    import ida_idaapi
 
-    func = ida_funcs.get_func(ea)
-    if func is None:
+    start_ea = ida_funcs.get_func_start(ea)
+    if start_ea == ida_idaapi.BADADDR:
         return None
-    return func.start_ea
+    return start_ea
 
 
 def _name_at(ea: int | None) -> str | None:
@@ -69,10 +71,10 @@ def _func_end(ea: int | None) -> int | None:
         return None
     import ida_funcs
 
-    func = ida_funcs.get_func(ea)
-    if func is None:
+    fei = ida_funcs.func_entry_info_t()
+    if not ida_funcs.get_func_entry_info(fei, ea):
         return None
-    return func.end_ea
+    return fei.end_ea
 
 
 def _segment_at(ea: int | None) -> str | None:
@@ -81,11 +83,7 @@ def _segment_at(ea: int | None) -> str | None:
         return None
     import ida_segment
 
-    seg = ida_segment.getseg(ea)
-    if seg is None:
-        return None
-    name = ida_segment.get_segm_name(seg)
-    return name or None
+    return ida_segment.get_segment_name(ea) or None
 
 
 def _mnemonic(ea: int | None) -> str | None:
@@ -259,20 +257,21 @@ def _decompile_func(ea: int | None) -> str | None:
     import ida_auto
     import ida_funcs
     import ida_hexrays
+    import ida_idaapi
     import ida_lines
 
     if not ida_hexrays.init_hexrays_plugin():
         msg = "decompile: Hex-Rays decompiler is not available"
         raise ValueError(msg)
 
-    func = ida_funcs.get_func(ea)
-    if func is None:
+    start_ea = ida_funcs.get_func_start(ea)
+    if start_ea == ida_idaapi.BADADDR:
         return None
 
     ida_auto.auto_wait()
 
     try:
-        cfunc = ida_hexrays.decompile(func.start_ea)
+        cfunc = ida_hexrays.decompile(start_ea)
     except ida_hexrays.DecompilationFailure:
         return None
 
@@ -297,17 +296,18 @@ def _mark_cfunc_dirty(ea: int | None) -> int:
 
     import ida_funcs
     import ida_hexrays
+    import ida_idaapi
 
     if not ida_hexrays.init_hexrays_plugin():
         msg = "mark_cfunc_dirty: decompiler not available"
         raise ValueError(msg)
 
-    func = ida_funcs.get_func(ea)
-    if func is None:
+    start_ea = ida_funcs.get_func_start(ea)
+    if start_ea == ida_idaapi.BADADDR:
         msg = f"mark_cfunc_dirty: no function at {ea:#x}"
         raise ValueError(msg)
 
-    ida_hexrays.mark_cfunc_dirty(func.start_ea, False)
+    ida_hexrays.mark_cfunc_dirty(start_ea, False)
     return 1
 
 

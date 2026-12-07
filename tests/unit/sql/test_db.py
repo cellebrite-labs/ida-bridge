@@ -7,6 +7,7 @@ import pytest
 from ida_bridge.sql import sql
 from ida_bridge.sql.db import get_db
 from ida_bridge.sql.models import TRANSPORT_MAX_ROWS, QueryError
+from tests.unit.sql.conftest import make_ida_funcs_stub
 
 # ---------------------------------------------------------------------------
 # Stub virtual table helpers
@@ -298,10 +299,14 @@ class TestFuncsEnrichment:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ))
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=lambda ea: func if ea == 0x1000 else None,
-            get_func_cmt=lambda f, r: "regular comment" if not r else "repeating comment",
-        ))
+        monkeypatch.setitem(
+            sys.modules,
+            "ida_funcs",
+            make_ida_funcs_stub(
+                lambda ea: func if ea == 0x1000 else None,
+                get_cmt=lambda ea, r: "regular comment" if not r else "repeating comment",
+            ),
+        )
         monkeypatch.setitem(sys.modules, "idc", SimpleNamespace(
             get_func_name=lambda ea: "my_func",
         ))
@@ -359,10 +364,7 @@ class TestFuncsEnrichment:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ))
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=lambda ea: func if ea == 0x2000 else None,
-            get_func_cmt=lambda f, r: None,
-        ))
+        monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(lambda ea: func if ea == 0x2000 else None))
         monkeypatch.setitem(sys.modules, "idc", SimpleNamespace(
             get_func_name=lambda ea: "sub_2000",
         ))
@@ -441,10 +443,7 @@ class TestFuncsEnrichment:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ))
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=lambda ea: func if ea == 0x3000 else None,
-            get_func_cmt=lambda f, r: None,
-        ))
+        monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(lambda ea: func if ea == 0x3000 else None))
         monkeypatch.setitem(sys.modules, "idc", SimpleNamespace(
             get_func_name=lambda ea: "custom_func",
         ))
@@ -527,10 +526,7 @@ class TestFuncFlag:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ))
-        monkeypatch.setitem(sys.modules, "ida_funcs", SimpleNamespace(
-            get_func=lambda ea: {0x1000: f1, 0x2000: f2}.get(ea),
-            get_func_cmt=lambda f, r: None,
-        ))
+        monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(lambda ea: {0x1000: f1, 0x2000: f2}.get(ea)))
         monkeypatch.setitem(sys.modules, "idc", SimpleNamespace(
             get_func_name=lambda ea: {0x1000: "thunk_func", 0x2000: "normal_func"}.get(ea, ""),
         ))

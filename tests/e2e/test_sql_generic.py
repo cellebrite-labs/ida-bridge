@@ -1021,6 +1021,82 @@ class TestImports:
 
 
 # ---------------------------------------------------------------------------
+# blocks & cfg_edges
+# ---------------------------------------------------------------------------
+
+
+class TestBlocks:
+    async def test_blocks_for_function(self, generic_idalib: GenericIdalib) -> None:
+        fn = await generic_idalib.runner.sql("SELECT start_ea FROM funcs ORDER BY size DESC LIMIT 1")
+        assert fn["rows"], "no functions"
+        ea = fn["rows"][0]["start_ea"]
+
+        r = await generic_idalib.runner.sql(f"SELECT func_ea, start_ea, end_ea, size FROM blocks WHERE func_ea = {ea}")
+        assert r["rows"], f"no blocks for {ea}"
+        for row in r["rows"]:
+            assert row["func_ea"] == ea
+            start = int(row["start_ea"], 16)
+            end = int(row["end_ea"], 16)
+            size = int(row["size"], 16)
+            assert end > start
+            assert size == end - start
+        assert any(row["start_ea"] == ea for row in r["rows"])
+
+    async def test_blocks_unknown_function_empty(self, generic_idalib: GenericIdalib) -> None:
+        r = await generic_idalib.runner.sql("SELECT * FROM blocks WHERE func_ea = 0")
+        assert r["rows"] == []
+
+    async def test_blocks_requires_func_ea(self, generic_idalib: GenericIdalib) -> None:
+        msg = await generic_idalib.runner.sql_err("SELECT * FROM blocks")
+        assert "func_ea" in msg
+
+
+class TestCfgEdges:
+    async def test_cfg_edges_connect_valid_blocks(self, generic_idalib: GenericIdalib) -> None:
+        fns = await generic_idalib.runner.sql("SELECT start_ea FROM funcs ORDER BY size DESC LIMIT 10")
+        target_ea: str | None = None
+        block_starts: set[str] = set()
+        for row in fns["rows"]:
+            ea = row["start_ea"]
+            blocks = await generic_idalib.runner.sql(f"SELECT start_ea FROM blocks WHERE func_ea = {ea}")
+            if len(blocks["rows"]) > 1:
+                target_ea = ea
+                block_starts = {b["start_ea"] for b in blocks["rows"]}
+                break
+        if target_ea is None:
+            pytest.skip("no multi-block function in top 10 functions")
+
+        r = await generic_idalib.runner.sql(
+            f"SELECT func_ea, src_block, dst_block, edge_type FROM cfg_edges WHERE func_ea = {target_ea}"
+        )
+        assert r["rows"], f"multi-block function {target_ea} has no cfg edges"
+
+        by_src: dict[str, list[str]] = {}
+        for row in r["rows"]:
+            assert row["func_ea"] == target_ea
+            assert row["src_block"] in block_starts
+            assert row["dst_block"] in block_starts
+            assert row["edge_type"] in {"flow", "true", "false", "switch"}
+            by_src.setdefault(row["src_block"], []).append(row["edge_type"])
+
+        for edge_types in by_src.values():
+            if len(edge_types) == 1:
+                assert edge_types == ["flow"]
+            elif len(edge_types) == 2:
+                assert set(edge_types) == {"true", "false"}
+            else:
+                assert all(t == "switch" for t in edge_types)
+
+    async def test_cfg_edges_unknown_function_empty(self, generic_idalib: GenericIdalib) -> None:
+        r = await generic_idalib.runner.sql("SELECT * FROM cfg_edges WHERE func_ea = 0")
+        assert r["rows"] == []
+
+    async def test_cfg_edges_requires_func_ea(self, generic_idalib: GenericIdalib) -> None:
+        msg = await generic_idalib.runner.sql_err("SELECT * FROM cfg_edges")
+        assert "func_ea" in msg
+
+
+# ---------------------------------------------------------------------------
 # errors
 # ---------------------------------------------------------------------------
 

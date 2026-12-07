@@ -9,7 +9,7 @@ Agent skill and references: `skills/ida-bridge/`.
 
 ## Prerequisites
 
-- IDA Pro >= 9.0
+- IDA Pro >= 9.4
 - macOS, Windows, or Linux
 - [ida-docs](https://github.com/cellebrite-labs/ida-docs) agent skill (for agent-authored IDAPython)
 - [ida-setup](https://github.com/cellebrite-labs/ida-setup) (macOS only; automates the manual setup below)

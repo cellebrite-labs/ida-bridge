@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ida_bridge.sql import QueryError, sql
+from tests.unit.sql.conftest import make_ida_funcs_stub, make_ida_segment_stub
 
 # ---------------------------------------------------------------------------
 # Richer IDA stubs for function tests
@@ -55,14 +56,7 @@ def _rich_ida_stubs(monkeypatch: pytest.MonkeyPatch, _ida_stubs: None) -> None:
     def get_segm_name(seg) -> str:
         return seg.name
 
-    monkeypatch.setitem(
-        sys.modules,
-        "ida_funcs",
-        SimpleNamespace(
-            get_func=get_func,
-            get_func_cmt=lambda f, r: None,
-        ),
-    )
+    monkeypatch.setitem(sys.modules, "ida_funcs", make_ida_funcs_stub(get_func))
     monkeypatch.setitem(
         sys.modules,
         "ida_name",
@@ -73,13 +67,7 @@ def _rich_ida_stubs(monkeypatch: pytest.MonkeyPatch, _ida_stubs: None) -> None:
     monkeypatch.setitem(
         sys.modules,
         "ida_segment",
-        SimpleNamespace(
-            getseg=getseg,
-            get_segm_qty=lambda: 0,
-            getnseg=lambda i: None,
-            get_segm_name=get_segm_name,
-            get_segm_class=lambda s: "",
-        ),
+        make_ida_segment_stub(lookup_ea=getseg, get_name=get_segm_name),
     )
 
 

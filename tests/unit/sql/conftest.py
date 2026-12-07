@@ -2,10 +2,139 @@
 
 import sys
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from ida_bridge.sql.db import reset_db
+
+BADADDR = 0xFFFFFFFFFFFFFFFF
+
+
+class FakeFuncEntryInfo:
+    def __init__(self, start_ea: int = 0, end_ea: int = 0, flags: int = 0) -> None:
+        self.start_ea = start_ea
+        self.end_ea = end_ea
+        self._flags = flags
+
+    def get_flags(self) -> int:
+        return self._flags
+
+
+def make_ida_funcs_stub(
+    lookup: Any,
+    *,
+    get_cmt: Any = None,
+    on_call: Any = None,
+) -> SimpleNamespace:
+    def get_func_start(ea: int) -> int:
+        if on_call is not None:
+            on_call("get_func_start")
+        func = lookup(ea)
+        return func.start_ea if func is not None else BADADDR
+
+    def get_func_entry_info(fei: FakeFuncEntryInfo, ea: int) -> bool:
+        if on_call is not None:
+            on_call("get_func_entry_info")
+        func = lookup(ea)
+        if func is None:
+            return False
+        fei.start_ea = func.start_ea
+        fei.end_ea = func.end_ea
+        fei._flags = getattr(func, "flags", 0)
+        return True
+
+    return SimpleNamespace(
+        func_entry_info_t=FakeFuncEntryInfo,
+        get_func_start=get_func_start,
+        get_func_entry_info=get_func_entry_info,
+        get_func_cmt_ea=get_cmt or (lambda ea, r: None),
+    )
+
+
+class FakeSegmentInfo:
+    def __init__(self, start_ea: int = 0, end_ea: int = 0, name: str = "", sclass: str = "", perm: int = 0) -> None:
+        self.start_ea = start_ea
+        self.end_ea = end_ea
+        self._name = name
+        self._sclass = sclass
+        self._perm = perm
+
+    def get_name(self) -> str:
+        return self._name
+
+    def get_sclass(self) -> str:
+        return self._sclass
+
+    def get_perm(self) -> int:
+        return self._perm
+
+
+def make_ida_segment_stub(
+    *,
+    lookup_ea: Any = None,
+    by_num: Any = None,
+    qty: int = 0,
+    get_name: Any = None,
+    get_class: Any = None,
+    on_call: Any = None,
+) -> SimpleNamespace:
+    def _fill(si: FakeSegmentInfo, seg: Any) -> bool:
+        if seg is None:
+            return False
+        si.start_ea = getattr(seg, "start_ea", 0)
+        si.end_ea = getattr(seg, "end_ea", 0)
+        si._name = get_name(seg) if get_name is not None else getattr(seg, "name", "")
+        si._sclass = get_class(seg) if get_class is not None else getattr(seg, "sclass", "")
+        si._perm = getattr(seg, "perm", 0)
+        return True
+
+    def get_segment_info(si: FakeSegmentInfo, ea: int, flags: int = 0) -> bool:
+        if on_call is not None:
+            on_call("get_segment_info")
+        return _fill(si, lookup_ea(ea) if lookup_ea is not None else None)
+
+    def get_segment_info_by_num(si: FakeSegmentInfo, idx: int, flags: int = 0) -> bool:
+        if on_call is not None:
+            on_call("get_segment_info_by_num")
+        return _fill(si, by_num(idx) if by_num is not None else None)
+
+    def get_segment_name(ea: int, flags: int = 0) -> str | None:
+        if on_call is not None:
+            on_call("get_segment_name")
+        seg = lookup_ea(ea) if lookup_ea is not None else None
+        if seg is None:
+            return None
+        name = get_name(seg) if get_name is not None else getattr(seg, "name", "")
+        return name or None
+
+    return SimpleNamespace(
+        segment_info_t=FakeSegmentInfo,
+        GSI_NAME=0x0001,
+        GSI_SCLASS=0x0002,
+        get_segm_qty=lambda: qty,
+        get_segment_info=get_segment_info,
+        get_segment_info_by_num=get_segment_info_by_num,
+        get_segment_name=get_segment_name,
+    )
+
+
+class FakeFlowChartEa:
+    def __init__(self, blocks: list[Any], succ_indices: dict[int, list[int]] | None = None) -> None:
+        self._blocks = blocks
+        self._succs = succ_indices or {}
+
+    def size(self) -> int:
+        return len(self._blocks)
+
+    def __getitem__(self, idx: int) -> Any:
+        return self._blocks[idx]
+
+    def nsucc(self, idx: int) -> int:
+        return len(self._succs.get(idx, []))
+
+    def succ(self, idx: int, i: int) -> int:
+        return self._succs[idx][i]
 
 
 @pytest.fixture(autouse=True)
@@ -29,10 +158,7 @@ def _ida_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
             XrefsTo=lambda ea, f: iter([]),
             XrefsFrom=lambda ea, f: iter([]),
         ),
-        "ida_funcs": SimpleNamespace(
-            get_func=lambda ea: None,
-            get_func_cmt=lambda f, r: None,
-        ),
+        "ida_funcs": make_ida_funcs_stub(lambda ea: None),
         "ida_typeinf": SimpleNamespace(
             tinfo_t=lambda: SimpleNamespace(
                 get_numbered_type=lambda til, ordinal: False,
@@ -84,13 +210,7 @@ def _ida_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
             get_tinfo=lambda tif, ea: False,
             get_aflags=lambda ea: 0,
         ),
-        "ida_segment": SimpleNamespace(
-            getseg=lambda ea: None,
-            get_segm_qty=lambda: 0,
-            getnseg=lambda i: None,
-            get_segm_name=lambda s: "",
-            get_segm_class=lambda s: "",
-        ),
+        "ida_segment": make_ida_segment_stub(),
         "ida_bytes": SimpleNamespace(
             get_cmt=lambda ea, r: None,
             get_flags=lambda ea: 0,
@@ -168,7 +288,7 @@ def _ida_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
             get_entry_name=lambda ordinal: "",
         ),
         "ida_gdl": SimpleNamespace(
-            FlowChart=lambda func, flags=0: iter([]),
+            qflow_chart_ea_t=lambda title, func_ea, ea1, ea2, flags=0: FakeFlowChartEa([]),
             FC_NOEXT=0x0002,
         ),
     }
